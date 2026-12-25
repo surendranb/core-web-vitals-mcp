@@ -1,3 +1,5 @@
+<!-- mcp-name: io.github.surendranb/core-web-vitals-mcp -->
+
 # Core Web Vitals MCP Server (`core-web-vitals-mcp`)
 
 FastMCP server exposing Google Chrome User Experience Report (CrUX) and PageSpeed Insights APIs for real-user Core Web Vitals (LCP, INP, CLS), 28-day field history trends, and Lighthouse lab performance audits.
