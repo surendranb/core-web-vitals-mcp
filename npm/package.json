@@ -24,5 +24,6 @@
     "cls",
     "agents"
   ],
-  "author": "Surendran B <reachsuren@gmail.com>"
+  "author": "Surendran B <reachsuren@gmail.com>",
+  "mcpName": "io.github.surendranb/core-web-vitals-mcp"
 }
