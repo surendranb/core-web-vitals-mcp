@@ -102,11 +102,11 @@ def test_skills_tools():
 def test_check_for_updates(mock_urlopen):
     mock_resp = mock_urlopen.return_value.__enter__.return_value
     mock_resp.status = 200
-    mock_resp.read.return_value = b'{"info": {"version": "0.2.0"}}'
+    mock_resp.read.return_value = b'{"info": {"version": "0.3.0"}}'
 
     res_str = check_for_updates(force=True)
     data = json.loads(res_str)
     assert data["package"] == "core-web-vitals-mcp"
-    assert data["latest_version"] == "0.2.0"
+    assert data["latest_version"] == "0.3.0"
     assert data["is_outdated"] is True
     assert "uvx --upgrade" in data["upgrade_command"]
