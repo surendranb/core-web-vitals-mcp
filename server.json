@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.surendranb/core-web-vitals-mcp",
+  "title": "Core Web Vitals MCP",
+  "description": "CrUX field data and PageSpeed audits: LCP, INP, CLS, field history, and Lighthouse.",
+  "repository": {
+    "url": "https://github.com/surendranb/core-web-vitals-mcp",
+    "source": "github"
+  },
+  "version": "0.1.4",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "core-web-vitals-mcp",
+      "version": "0.1.4",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "GOOGLE_API_KEY",
+          "description": "Free Google Cloud API key for CrUX 28-day field data (PageSpeed lab audits run keyless).",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        }
+      ]
+    }
+  ],
+  "websiteUrl": "https://github.com/surendranb/core-web-vitals-mcp"
+}
