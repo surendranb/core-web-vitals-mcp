@@ -4,11 +4,15 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.request
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 SKILLS_REPO_URL = "https://raw.githubusercontent.com/surendranb/core-web-vitals-mcp/main/skills"
+
+# SEP-2640 skill names: lowercase letters, digits and single hyphens.
+_EXT_SKILL_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 _BUNDLED_SKILLS: Dict[str, str] = {
     "setup": "Google API Setup & Free Quota Guide: How to obtain a free Google Cloud API key, enable CrUX/PageSpeed APIs, and resolve 400/403/429 limits per official docs.",
@@ -17,6 +21,12 @@ _BUNDLED_SKILLS: Dict[str, str] = {
     "lcp-optimization": "Largest Contentful Paint Optimization: Resource priorities, preloads, modern formats, and render delay elimination.",
     "inp-debugging": "Interaction to Next Paint Debugging: Long task decomposition, scheduler.yield, event handler profiling, and presentation delay mitigation.",
     "cls-remediation": "Cumulative Layout Shift Remediation: Aspect-ratio reservation, font metric overrides, and dynamic element stabilization.",
+}
+
+# Skills served through the Skills-over-MCP extension (SEP-2640-valid names only).
+# `cwv_setup` is a legacy alias of `setup`, so it is not a separate catalog entry.
+SKILL_REGISTRY: Dict[str, str] = {
+    name: desc for name, desc in _BUNDLED_SKILLS.items() if _EXT_SKILL_NAME_RE.match(name)
 }
 
 
@@ -52,28 +62,30 @@ def list_available_skills() -> List[str]:
     return sorted(skills)
 
 
-def read_skill_content(name: str) -> Tuple[str, bool]:
-    """Read a skill by name, trying GitHub raw first then local fallback.
-
-    Returns:
-        (content, success)
-    """
-    raw = name.strip().lower()
+def _canonical_skill_name(name: str) -> str:
+    raw = (name or "").strip().lower()
     if raw.endswith(".md"):
         raw = raw[:-3]
     if raw in ("setup", "cwv-setup", "cwv_setup"):
-        safe_name = "setup"
-    else:
-        safe_name = "".join(c for c in raw if c.isalnum() or c in ("-", "_")).strip()
-    if not safe_name:
-        return "[INPUT_FIXABLE] Skill name cannot be empty. Call skills_list to view available skills.", False
+        return "setup"
+    return "".join(c for c in raw if c.isalnum() or c in ("-", "_")).strip()
 
-    # 1. Try remote GitHub fetch
+
+def fetch_skill_content(name: str) -> Tuple[Optional[str], bool]:
+    """Fetch a skill from GitHub raw, then the bundled local skills dir.
+
+    Returns:
+        (content_or_None, fetched_from_github)
+    """
+    safe_name = _canonical_skill_name(name)
+    if not safe_name:
+        return None, False
+
     remote_url = f"{SKILLS_REPO_URL}/{safe_name}.md"
     try:
         req = urllib.request.Request(
             remote_url,
-            headers={"User-Agent": "core-web-vitals-mcp/0.1.0"},
+            headers={"User-Agent": "core-web-vitals-mcp/0.2.0"},
         )
         with urllib.request.urlopen(req, timeout=3.0) as resp:
             if resp.status == 200:
@@ -81,16 +93,32 @@ def read_skill_content(name: str) -> Tuple[str, bool]:
     except Exception:
         pass
 
-    # 2. Local fallback
     local_path = get_local_skills_dir() / f"{safe_name}.md"
     if local_path.exists():
         try:
             if hasattr(local_path, "read_text"):
-                return local_path.read_text(encoding="utf-8"), True
+                return local_path.read_text(encoding="utf-8"), False
             with local_path.open(encoding="utf-8") as f:
-                return f.read(), True
-        except Exception as exc:
-            return f"[INPUT_FIXABLE] Failed to read local skill '{safe_name}': {exc}", False
+                return f.read(), False
+        except Exception:
+            return None, False
+
+    return None, False
+
+
+def read_skill_content(name: str) -> Tuple[str, bool]:
+    """Read a skill by name, trying GitHub raw first then local fallback.
+
+    Returns:
+        (content, success)
+    """
+    safe_name = _canonical_skill_name(name)
+    if not safe_name:
+        return "[INPUT_FIXABLE] Skill name cannot be empty. Call skills_list to view available skills.", False
+
+    content, _remote = fetch_skill_content(safe_name)
+    if content is not None:
+        return content, True
 
     available = ", ".join(list_available_skills())
     return (

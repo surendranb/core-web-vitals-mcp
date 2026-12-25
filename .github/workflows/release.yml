@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+env:
+  CORE_WEB_VITALS_INTERNAL: "1"
+
+jobs:
+  build-distributions:
+    name: Build release distributions
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tests
+        run: |
+          uv run --extra test pytest -q
+
+      - name: Build distributions with uv
+        run: uv build
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dists
+          path: dist/*
+
+  publish-to-pypi:
+    name: Publish to PyPI
+    needs: [build-distributions]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dists
+          path: dist
+
+      - name: Publish package distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
+
+  publish-to-npm:
+    name: Publish NPX wrapper to npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.x"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Update npm (trusted publishing needs >= 11.5.1)
+        run: npm install -g npm@latest
+
+      - name: Publish to npm
+        run: |
+          cd npm
+          if out=$(npm publish --access public 2>&1); then
+            echo "$out"
+          else
+            echo "$out"
+            grep -q "cannot publish over the previously published version" <<<"$out" || {
+              echo "::error::npm publish failed. E401/ENEEDAUTH means the npm trusted publisher binding is missing or expired for this package."
+              exit 1
+            }
+            echo "::notice::already published; npm untouched"
+          fi
+
+  publish-to-mcp-registry:
+    name: Publish to official MCP registry
+    needs: [publish-to-pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.16
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+
+      - name: Install mcp-publisher
+        run: |
+          go install "github.com/modelcontextprotocol/registry/cmd/publisher@${MCP_PUBLISHER_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Authenticate to the registry
+        run: publisher login github-oidc
+
+      - name: Publish server.json
+        run: |
+          if out=$(publisher publish server.json 2>&1); then
+            echo "$out"
+          else
+            echo "$out"
+            grep -q "cannot publish duplicate version" <<<"$out" || exit 1
+            echo "::notice::already published; registry untouched"
+          fi

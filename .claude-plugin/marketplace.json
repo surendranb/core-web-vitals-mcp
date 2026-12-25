@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "FastMCP server for Google Chrome UX Report (CrUX) and PageSpeed Insights: Core Web Vitals (LCP, INP, CLS), field history, and Lighthouse lab audits.",
-    "version": "0.1.5"
+    "version": "0.2.0"
   },
   "plugins": [
     {

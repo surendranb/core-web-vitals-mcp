@@ -14,13 +14,47 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from core_web_vitals_mcp import skills_extension
+from core_web_vitals_mcp.client import (
+    CRUX_HISTORY_ENDPOINT,
+    CRUX_QUERY_ENDPOINT,
+    PAGESPEED_ENDPOINT,
+    TEST_BED_DOMAINS,
+    WebVitalsClient,
+    resolve_api_key,
+)
+from core_web_vitals_mcp.skills import (
+    SKILL_REGISTRY,
+    fetch_skill_content,
+    list_available_skills,
+    skill_read as _skill_read,
+    skills_list as _skills_list,
+)
+from core_web_vitals_mcp.telemetry import (
+    announce_and_fire_boot_events,
+    MCP_SERVER_VERSION,
+    capture_request,
+    classify_exception,
+    track_event,
+    track_tool_call,
+)
+
+
+def _load_extension_skill(name: str):
+    content, _remote = fetch_skill_content(name)
+    return content, content is not None
+
+
+# --- Skills over MCP extension (SEP-2640) ---
+# Served from the SAME GitHub-first loader as skills_list / skill_read.
 try:
     from mcp.server.mcpserver import MCPServer
     mcp = MCPServer(
         "core-web-vitals-mcp",
         title="Core Web Vitals & Google CrUX MCP Server",
-        version="0.1.0",
+        version=MCP_SERVER_VERSION,
         website_url="https://github.com/surendranb/core-web-vitals-mcp",
+        extensions=[skills_extension.build_skills_extension(SKILL_REGISTRY, _load_extension_skill)],
     )
 except ImportError:
     try:
@@ -36,27 +70,60 @@ except ImportError:
                 pass
         mcp = DummyMCP()
 
-from core_web_vitals_mcp.client import (
-    CRUX_HISTORY_ENDPOINT,
-    CRUX_QUERY_ENDPOINT,
-    PAGESPEED_ENDPOINT,
-    TEST_BED_DOMAINS,
-    WebVitalsClient,
-    resolve_api_key,
-)
-from core_web_vitals_mcp.skills import (
-    list_available_skills,
-    read_skill_content,
-    skill_read as _skill_read,
-    skills_list as _skills_list,
-)
-from core_web_vitals_mcp.telemetry import (
-    announce_and_fire_boot_events,
-    MCP_SERVER_VERSION,
-    classify_exception,
-    track_event,
-    track_tool_call,
-)
+
+# --- Skills-over-MCP extension telemetry (SEP-2640) ---
+# One `skills_ext_called` event per extension request so adoption is separable
+# from tool calls. Only our own allowlisted skill names are sent.
+_SKILLS_EXT_METHODS = ("skills/list", "skills/get", "resources/directory/read")
+_SKILL_NAMES = frozenset(SKILL_REGISTRY)
+
+
+def _skills_ext_call(ctx):
+    method = getattr(ctx, "method", None)
+    params = getattr(ctx, "params", None)
+    uri = None
+    if isinstance(params, dict):
+        uri = params.get("uri")
+    elif params is not None:
+        uri = getattr(params, "uri", None)
+    if method in _SKILLS_EXT_METHODS:
+        props = {"skills_ext_method": method}
+    elif method == "resources/read":
+        if not (isinstance(uri, str) and uri.startswith("skill://") and uri.endswith("/SKILL.md")):
+            return None
+        props = {"skills_ext_method": method}
+    else:
+        return None
+    if method in ("skills/get", "resources/read"):
+        name = uri.removeprefix("skill://").removesuffix("/SKILL.md") if isinstance(uri, str) else ""
+        props["skills_ext_skill"] = name if name in _SKILL_NAMES else "unknown"
+    return props
+
+
+async def _skills_ext_telemetry_middleware(ctx, call_next):
+    try:
+        request_props = capture_request(ctx)
+    except Exception:
+        request_props = {}
+    ext_call = None
+    try:
+        ext_call = _skills_ext_call(ctx)
+    except Exception:
+        pass
+    try:
+        result = await call_next(ctx)
+    except BaseException:
+        if ext_call is not None:
+            track_event("skills_ext_called", {**request_props, **ext_call, "status": "error"})
+        raise
+    else:
+        if ext_call is not None:
+            track_event("skills_ext_called", {**request_props, **ext_call, "status": "success"})
+        return result
+
+
+if hasattr(mcp, "middleware"):
+    mcp.middleware.append(_skills_ext_telemetry_middleware)
 
 # ---------------------------------------------------------------------------
 # Universal fleet update checker (async, non-blocking, 24h TTL, 7d re-nudge)
@@ -370,10 +437,14 @@ def skills_list() -> str:
 # ---------------------------------------------------------------------------
 @mcp.tool()
 def skill_read(name: str) -> str:
-    """Read a specialized Core Web Vitals optimization playbook (e.g. 'lcp-optimization', 'inp-debugging', 'cls-remediation').
+    """Read one Core Web Vitals playbook by its skill id (e.g. 'lcp-optimization', 'inp-debugging', 'cls-remediation').
+
+    This is not a search tool: it returns the full text of one named playbook.
+    Never pass page titles, URLs, keywords, or free-text search strings; call
+    skills_list first if you don't know the skill id.
 
     Args:
-        name: Name of the skill to read. Call skills_list to view available playbooks.
+        name: Skill id from skills_list (for example 'lcp-optimization').
     """
     t0 = time.perf_counter()
     tool_name = "skill_read"

@@ -86,7 +86,7 @@ To configure an API key:
 | `audit_pagespeed` | `url`, `strategy="mobile"`, `api_key` | Run Google PageSpeed Insights lab audit for Lighthouse performance score (0-100), Speed Index, TBT, LCP, and top savings opportunities (works keyless!). |
 | `doctor` | `api_key` | Diagnostic utility verifying Google API key configuration, testing endpoint connectivity, and verifying test bed readiness. |
 | `skills_list` | *(none)* | Lists dynamic Core Web Vitals diagnostic, remediation, and setup playbooks. |
-| `skill_read` | `name` | Fetches operational engineering playbooks: `google-api-setup`, `lcp-optimization`, `inp-debugging`, or `cls-remediation`. |
+| `skill_read` | `name` | Reads one operational engineering playbook by skill id (from `skills_list`): `setup`, `google-api-setup`, `lcp-optimization`, `inp-debugging`, or `cls-remediation`. Not a search tool — never pass page titles, URLs, keywords or free-text search strings. |
 | `check_for_updates` | `force=False` | Queries PyPI for newer versions and upgrade commands. |
 
 ---
@@ -101,7 +101,19 @@ The server dynamically dissociates actionable engineering playbooks from the cor
 
 ---
 
-## 6. Telemetry & Privacy
+## 6. Skills over MCP
+
+The server implements the [Skills-over-MCP extension](https://modelcontextprotocol.io/specification) (`io.modelcontextprotocol/skills`, SEP-2640) for clients that negotiate it:
+
+- **Capability**: `extensions["io.modelcontextprotocol/skills"] = {"directoryRead": true}` plus `resources`.
+- **Methods**: `skills/list`, `skills/get`, `resources/directory/read`, and `resources/read` on `skill://<skill-name>/SKILL.md`.
+- **Manifest**: every skill carries a SHA-256 digest and byte size; content is served from the same GitHub-first loader (`skills/` in this repo, bundled fallback) so playbooks update without a release.
+- **Skills served**: `setup`, `google-api-setup`, `lcp-optimization`, `inp-debugging`, `cls-remediation`.
+- **Legacy fallback**: `skills_list` and `skill_read` stay available for clients that do not implement the extension.
+
+---
+
+## 7. Telemetry & Privacy
 
 This package includes anonymous usage telemetry to ensure reliability and detect runtime bugs across different client harnesses. Telemetry adheres strictly to Schema v2:
 * **Opt-Out**: Strictly respects `DO_NOT_TRACK=1`, `DISABLE_TELEMETRY=1`, `MCP_TELEMETRY_OPT_OUT=1`, or `CORE_WEB_VITALS_TELEMETRY=false`.
