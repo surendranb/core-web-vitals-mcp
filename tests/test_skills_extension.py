@@ -12,7 +12,11 @@ import asyncio
 import json
 import os
 import sys
+import threading
+import time
 from pathlib import Path
+
+import pytest
 
 os.environ.setdefault("CORE_WEB_VITALS_INTERNAL", "1")
 os.environ.setdefault("DO_NOT_TRACK", "1")
@@ -39,6 +43,13 @@ EXPECTED_SKILLS = {
 
 def _offline(*a, **k):
     raise OSError("offline (test)")
+
+
+@pytest.fixture(autouse=True)
+def _clear_skills_catalog_cache():
+    server._skills_catalog_cache.clear()
+    yield
+    server._skills_catalog_cache.clear()
 
 
 def test_extension_advertised_with_capabilities():
@@ -199,3 +210,115 @@ def test_extension_telemetry():
 
     # Schema version unchanged by the new event/property.
     assert all(pr.get("schema_version") == 2 for (e, pr) in events)
+
+
+def test_build_catalog_fetches_concurrently():
+    from core_web_vitals_mcp import skills_extension
+
+    registry = {name: f"desc {name}" for name in EXPECTED_SKILLS}
+    active = 0
+    peak = 0
+    lock = threading.Lock()
+
+    def slow_loader(name):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.15)
+        with lock:
+            active -= 1
+        return f"# {name}", True
+
+    started = time.monotonic()
+    catalog = skills_extension.build_catalog(registry, slow_loader)
+    elapsed = time.monotonic() - started
+
+    assert len(catalog.skills) == len(EXPECTED_SKILLS)
+    assert peak > 1, f"fetches were sequential (peak concurrency {peak})"
+    assert elapsed < 0.15 * len(EXPECTED_SKILLS), f"took {elapsed:.2f}s, looks sequential"
+
+
+def test_catalog_cache_reuses_catalog_until_ttl_expires():
+    from core_web_vitals_mcp import skills_extension
+
+    calls = []
+    now = [1000.0]
+
+    def loader(name):
+        calls.append(name)
+        return f"# {name}", True
+
+    cache = skills_extension.CatalogCache(
+        {"a": "desc a", "b": "desc b"}, loader, ttl=300.0, clock=lambda: now[0]
+    )
+
+    first = cache.get()
+    assert sorted(calls) == ["a", "b"]
+    calls.clear()
+
+    # Repeated reads within the TTL are served from memory.
+    now[0] += 120.0
+    assert cache.get() is first
+    assert cache.get() is first
+    assert calls == []
+
+    # Once the TTL elapses the catalog is rebuilt.
+    now[0] += 200.0
+    rebuilt = cache.get()
+    assert rebuilt is not first
+    assert sorted(calls) == ["a", "b"]
+
+
+def test_extension_list_and_get_serve_from_cache_and_canonical_urls():
+    calls = []
+    orig = server.urllib.request.urlopen
+
+    def counting(urlopen_req, *a, **k):
+        calls.append(urlopen_req.full_url)
+        raise OSError("offline (test)")
+
+    server.urllib.request.urlopen = counting
+    try:
+        async def _go():
+            async with Client(
+                server.mcp,
+                client_info=Implementation(name="claude-code", version="9.9.9"),
+                extensions=[SkillsClientExtension()],
+            ) as client:
+                skills = client.extension(SkillsClientExtension)
+                await skills.list_skills()
+                first_round = list(calls)
+                assert len(first_round) == len(EXPECTED_SKILLS)
+                for url in first_round:
+                    assert url.endswith("/SKILL.md"), url
+                    assert "/skills/" in url and ".md/SKILL" not in url
+                for name in EXPECTED_SKILLS:
+                    assert any(url.endswith(f"/skills/{name}/SKILL.md") for url in first_round)
+
+                # Second list and a get are served from the cached catalog.
+                await skills.list_skills()
+                await skills.get_skill("skill://lcp-optimization/SKILL.md")
+                assert len(calls) == len(first_round)
+
+        asyncio.run(_go())
+    finally:
+        server.urllib.request.urlopen = orig
+
+
+def test_server_instructions_prefer_native_extension():
+    instructions = server._SERVER_INSTRUCTIONS
+    assert "io.modelcontextprotocol/skills" in instructions
+    assert "skills/list" in instructions
+    assert "skill://<name>/SKILL.md" in instructions
+    assert "fallback" in instructions.lower()
+
+
+def test_legacy_tool_descriptions_prefer_native_extension():
+    tools = asyncio.run(server.mcp.list_tools())
+    for tool_name in ("skills_list", "skill_read"):
+        tool = next(x for x in tools if x.name == tool_name)
+        desc = tool.description.lower()
+        assert "io.modelcontextprotocol/skills" in desc, tool_name
+        assert "skills/list" in desc, tool_name
+        assert "fallback" in desc, tool_name

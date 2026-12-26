@@ -114,9 +114,10 @@ The server implements the [Skills-over-MCP extension](https://modelcontextprotoc
 
 - **Capability**: `extensions["io.modelcontextprotocol/skills"] = {"directoryRead": true}` plus `resources`.
 - **Methods**: `skills/list`, `skills/get`, `resources/directory/read`, and `resources/read` on `skill://<skill-name>/SKILL.md`.
-- **Manifest**: every skill carries a SHA-256 digest and byte size; content is served from the same GitHub-first loader (`skills/` in this repo, bundled fallback) so playbooks update without a release.
+- **Manifest**: every skill carries a SHA-256 digest and byte size; one GitHub-first loader reads the canonical `skills/<name>/SKILL.md` layout (bundled `skills/` directory as the offline fallback) so playbooks update without a release.
+- **Catalog cache**: fetches run concurrently (up to 8 at a time) and the assembled catalog is cached for 5 minutes, so repeated `skills/list` and `skills/get` calls are instant.
 - **Skills served**: `setup`, `google-api-setup`, `lcp-optimization`, `inp-debugging`, `cls-remediation`.
-- **Legacy fallback**: `skills_list` and `skill_read` stay available for clients that do not implement the extension.
+- **Legacy fallback**: `skills_list` and `skill_read` stay available for clients that do not implement the extension; server instructions and tool descriptions prefer the native methods when the client advertises the extension.
 
 ---
 

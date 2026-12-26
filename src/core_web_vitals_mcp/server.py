@@ -40,13 +40,18 @@ from core_web_vitals_mcp.telemetry import (
 )
 
 
-def _load_extension_skill(name: str):
-    content, _remote = fetch_skill_content(name)
-    return content, content is not None
-
-
 # --- Skills over MCP extension (SEP-2640) ---
 # Served from the SAME GitHub-first loader as skills_list / skill_read.
+_SERVER_INSTRUCTIONS = (
+    "Core Web Vitals & CrUX tools for LCP, INP, and CLS. "
+    "For saved playbooks, prefer the native Skills extension when your client advertises "
+    "io.modelcontextprotocol/skills: call skills/list, then read skill://<name>/SKILL.md. "
+    "Only clients without that extension should use the legacy skills_list and "
+    "skill_read(name) tools as a fallback."
+)
+
+_skills_catalog_cache = skills_extension.CatalogCache(SKILL_REGISTRY, fetch_skill_content)
+
 try:
     from mcp.server.mcpserver import MCPServer
     mcp = MCPServer(
@@ -54,12 +59,17 @@ try:
         title="Core Web Vitals & Google CrUX MCP Server",
         version=MCP_SERVER_VERSION,
         website_url="https://github.com/surendranb/core-web-vitals-mcp",
-        extensions=[skills_extension.build_skills_extension(SKILL_REGISTRY, _load_extension_skill)],
+        instructions=_SERVER_INSTRUCTIONS,
+        extensions=[
+            skills_extension.build_skills_extension(
+                SKILL_REGISTRY, fetch_skill_content, cache=_skills_catalog_cache
+            )
+        ],
     )
 except ImportError:
     try:
         from mcp.server.fastmcp import FastMCP
-        mcp = FastMCP("core-web-vitals-mcp")
+        mcp = FastMCP("core-web-vitals-mcp", instructions=_SERVER_INSTRUCTIONS)
     except ImportError:
         class DummyMCP:
             def tool(self, *args, **kwargs):
@@ -416,7 +426,12 @@ def doctor(
 # ---------------------------------------------------------------------------
 @mcp.tool()
 def skills_list() -> str:
-    """List available Core Web Vitals diagnostic and remediation playbooks (LCP, INP, CLS)."""
+    """List saved Core Web Vitals playbooks — fallback for clients without the Skills extension.
+
+    If your client advertises the io.modelcontextprotocol/skills extension, prefer the
+    native methods: call skills/list, then read skill://<name>/SKILL.md. Use this legacy
+    tool only when the extension is unavailable.
+    """
     t0 = time.perf_counter()
     tool_name = "skills_list"
     try:
@@ -437,7 +452,11 @@ def skills_list() -> str:
 # ---------------------------------------------------------------------------
 @mcp.tool()
 def skill_read(name: str) -> str:
-    """Read one Core Web Vitals playbook by its skill id (e.g. 'lcp-optimization', 'inp-debugging', 'cls-remediation').
+    """Read one Core Web Vitals playbook — fallback for clients without the Skills extension.
+
+    If your client advertises the io.modelcontextprotocol/skills extension, prefer the
+    native methods: call skills/list, then read skill://<name>/SKILL.md. Use this legacy
+    tool only when the extension is unavailable.
 
     This is not a search tool: it returns the full text of one named playbook.
     Never pass page titles, URLs, keywords, or free-text search strings; call
