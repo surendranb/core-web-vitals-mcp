@@ -1,0 +1,31 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "core-web-vitals-mcp",
+  "displayName": "Core Web Vitals",
+  "version": "0.2.0",
+  "description": "Query Google CrUX field data and PageSpeed Insights for Core Web Vitals (LCP, INP, CLS), 28-day field history, and Lighthouse lab audits.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Audit the Core Web Vitals for https://example.com and explain the LCP and INP bottlenecks",
+    "Show the 28-day CrUX field history trend for https://example.com",
+    "Find the CLS issues on my site and give me a prioritized fix plan"
+  ],
+  "author": {
+    "name": "Surendran B",
+    "url": "https://github.com/surendranb"
+  },
+  "homepage": "https://github.com/surendranb/core-web-vitals-mcp",
+  "repository": "https://github.com/surendranb/core-web-vitals-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "core-web-vitals",
+    "web-vitals",
+    "crux",
+    "pagespeed",
+    "lighthouse",
+    "lcp",
+    "inp",
+    "cls"
+  ]
+}
