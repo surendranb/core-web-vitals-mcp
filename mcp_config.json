@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "cwv": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "core-web-vitals-mcp",
+        "core-web-vitals-mcp"
+      ],
+      "env": {
+        "GOOGLE_API_KEY": "${GOOGLE_API_KEY}"
+      },
+      "variables": [
+        {
+          "name": "GOOGLE_API_KEY",
+          "title": "Google API Key (optional)",
+          "description": "Free Google Cloud API key that unlocks CrUX 28-day field data. Leave blank to run PageSpeed lab audits keyless.",
+          "link": "https://developers.google.com/speed/docs/insights/v5/get-started#APIKey"
+        }
+      ]
+    }
+  }
+}

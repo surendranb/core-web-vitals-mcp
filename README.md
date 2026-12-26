@@ -22,6 +22,13 @@ uvx core-web-vitals-mcp
 npx -y core-web-vitals-tools-mcp
 ```
 
+### As an Antigravity plugin
+```bash
+agy plugin install https://github.com/surendranb/core-web-vitals-mcp
+```
+
+The plugin ships this MCP server (`mcp_config.json`), the README, and a bundled logo (`.antigravity-plugin/plugin.json`). Antigravity prompts for an optional `GOOGLE_API_KEY` on setup; leave it blank to use PageSpeed lab audits keyless.
+
 ---
 
 ## 2. MCP Client Configuration
