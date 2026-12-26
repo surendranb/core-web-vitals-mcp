@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Dynamic skills layer for core-web-vitals-mcp: fetches from GitHub raw with local fallback."""
+"""Dynamic skills layer for core-web-vitals-mcp: GitHub-first SKILL.md loader with local fallback."""
 
 from __future__ import annotations
 
@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 SKILLS_REPO_URL = "https://raw.githubusercontent.com/surendranb/core-web-vitals-mcp/main/skills"
+SKILL_FILENAME = "SKILL.md"
 
 # SEP-2640 skill names: lowercase letters, digits and single hyphens.
 _EXT_SKILL_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 _BUNDLED_SKILLS: Dict[str, str] = {
     "setup": "Google API Setup & Free Quota Guide: How to obtain a free Google Cloud API key, enable CrUX/PageSpeed APIs, and resolve 400/403/429 limits per official docs.",
-    "cwv_setup": "Google API Setup & Free Quota Guide: Canonical onboarding guide for Core Web Vitals MCP.",
     "google-api-setup": "Google API Setup & Free Quota Guide: How to obtain a free Google Cloud API key, enable CrUX/PageSpeed APIs, and resolve 400/403/429 limits per official docs.",
     "lcp-optimization": "Largest Contentful Paint Optimization: Resource priorities, preloads, modern formats, and render delay elimination.",
     "inp-debugging": "Interaction to Next Paint Debugging: Long task decomposition, scheduler.yield, event handler profiling, and presentation delay mitigation.",
@@ -24,7 +24,7 @@ _BUNDLED_SKILLS: Dict[str, str] = {
 }
 
 # Skills served through the Skills-over-MCP extension (SEP-2640-valid names only).
-# `cwv_setup` is a legacy alias of `setup`, so it is not a separate catalog entry.
+# `cwv_setup` is a legacy alias of `setup`, resolved by _canonical_skill_name().
 SKILL_REGISTRY: Dict[str, str] = {
     name: desc for name, desc in _BUNDLED_SKILLS.items() if _EXT_SKILL_NAME_RE.match(name)
 }
@@ -52,11 +52,8 @@ def list_available_skills() -> List[str]:
             if hasattr(local_dir, "iterdir"):
                 for p in local_dir.iterdir():
                     name = getattr(p, "name", "")
-                    if name.endswith(".md"):
-                        skills.add(name[:-3])
-            elif hasattr(local_dir, "glob"):
-                for p in local_dir.glob("*.md"):
-                    skills.add(p.stem)
+                    if name and (p / SKILL_FILENAME).exists():
+                        skills.add(name)
         except Exception:
             pass
     return sorted(skills)
@@ -74,6 +71,11 @@ def _canonical_skill_name(name: str) -> str:
 def fetch_skill_content(name: str) -> Tuple[Optional[str], bool]:
     """Fetch a skill from GitHub raw, then the bundled local skills dir.
 
+    This is the single loader for every skill surface: the Skills extension
+    catalog, the `skill://<name>/SKILL.md` resources, and the legacy
+    `skills_list` / `skill_read` tools. Skills use one canonical layout,
+    `<name>/SKILL.md`, both on GitHub and in the bundled `skills/` directory.
+
     Returns:
         (content_or_None, fetched_from_github)
     """
@@ -81,7 +83,7 @@ def fetch_skill_content(name: str) -> Tuple[Optional[str], bool]:
     if not safe_name:
         return None, False
 
-    remote_url = f"{SKILLS_REPO_URL}/{safe_name}.md"
+    remote_url = f"{SKILLS_REPO_URL}/{safe_name}/{SKILL_FILENAME}"
     try:
         req = urllib.request.Request(
             remote_url,
@@ -93,7 +95,7 @@ def fetch_skill_content(name: str) -> Tuple[Optional[str], bool]:
     except Exception:
         pass
 
-    local_path = get_local_skills_dir() / f"{safe_name}.md"
+    local_path = get_local_skills_dir() / safe_name / SKILL_FILENAME
     if local_path.exists():
         try:
             if hasattr(local_path, "read_text"):
@@ -137,7 +139,11 @@ def skills_list() -> str:
     return json.dumps({
         "skills": skills_data,
         "source": "github+local",
-        "description": "Call skill_read(name='<skill_name>') to load any playbook."
+        "description": (
+            "Prefer the native Skills extension when your client advertises "
+            "io.modelcontextprotocol/skills: call skills/list, then read "
+            "skill://<name>/SKILL.md. Otherwise call skill_read(name='<skill_name>')."
+        ),
     }, indent=2)
 
 
