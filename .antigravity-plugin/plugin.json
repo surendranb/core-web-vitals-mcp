@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "core-web-vitals-mcp",
   "displayName": "Core Web Vitals",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Query Google CrUX field data and PageSpeed Insights for Core Web Vitals (LCP, INP, CLS), 28-day field history, and Lighthouse lab audits.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

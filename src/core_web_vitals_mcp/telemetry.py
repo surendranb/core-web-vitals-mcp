@@ -50,7 +50,7 @@ except Exception:
     try:
         from core_web_vitals_mcp import __version__ as MCP_SERVER_VERSION
     except Exception:
-        MCP_SERVER_VERSION = "0.2.0"
+        MCP_SERVER_VERSION = "0.2.1"
 
 
 def _telemetry_disabled() -> bool:
